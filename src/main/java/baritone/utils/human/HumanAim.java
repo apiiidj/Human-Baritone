@@ -81,9 +81,15 @@ public final class HumanAim {
      */
     public void onTargetUpdate(Rotation rotation, boolean blockInteract, Rotation prev) {
         if (!enabled()) {
+            // feature off: forget every angle so yaw()/pitch() return NaN and the caller
+            // falls back to the exact stock rotation (no stale target can pin the camera)
             this.active = false;
-            this.lastTargetYaw = rotation.getYaw();
-            this.lastTargetPitch = rotation.getPitch();
+            this.lastTargetYaw = Double.NaN;
+            this.lastTargetPitch = Double.NaN;
+            this.targetYaw = Double.NaN;
+            this.targetPitch = Double.NaN;
+            this.noiseYaw = 0;
+            this.noisePitch = 0;
             return;
         }
         double yaw = rotation.getYaw();

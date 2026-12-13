@@ -586,6 +586,9 @@ public class PathExecutor implements IPathExecutor, Helper {
     /**
      * Rolls the 1-tick hesitation before starting the movement that is about to begin
      * (called right after a movement completed and the path position advanced).
+     *
+     * <p>NOTE: {@code path.length()} is the number of <em>positions</em> (movements + 1).
+     * The last valid movement index is {@code path.length() - 2}.</p>
      */
     private boolean shouldHumanMicroPause() {
         if (!Baritone.settings().humanMovementEnabled.value) {
@@ -594,14 +597,14 @@ public class PathExecutor implements IPathExecutor, Helper {
         if (!ctx.player().onGround()) {
             return false;
         }
-        if (pathPosition >= path.length()) {
-            return false;
+        if (pathPosition >= path.length() - 1) {
+            return false; // the path is finished
         }
         Movement next = (Movement) path.movements().get(pathPosition);
         if (!this.isFlatWalkingMovement(next)) {
             return false;
         }
-        if (pathPosition + 1 < path.length()) {
+        if (pathPosition + 1 < path.length() - 1) {
             IMovement after = path.movements().get(pathPosition + 1);
             if (after instanceof MovementDescend || after instanceof MovementFall || after instanceof MovementParkour) {
                 return false; // the hesitation could land us on the wrong side of an edge
@@ -616,6 +619,11 @@ public class PathExecutor implements IPathExecutor, Helper {
                 && (movement.toBreakCached == null || movement.toBreakCached.isEmpty());
     }
 
+    /**
+     * Whether a 1-tick input delay on the <em>current</em> movement (index {@code pathPosition})
+     * is harmless. NOTE: valid movement indices are {@code [0, path.length() - 2]} because
+     * {@code path.length()} counts positions (movements + 1).
+     */
     private boolean safeToHesitate() {
         if (!ctx.player().onGround()) {
             return false;
@@ -623,7 +631,7 @@ public class PathExecutor implements IPathExecutor, Helper {
         if (behavior.baritone.getInputOverrideHandler().isInputForcedDown(Input.SNEAK)) {
             return false;
         }
-        if (pathPosition + 1 < path.length()) {
+        if (pathPosition + 1 < path.length() - 1) {
             IMovement next = path.movements().get(pathPosition + 1);
             if (next instanceof MovementDescend || next instanceof MovementFall
                     || next instanceof MovementParkour || next instanceof MovementAscend) {

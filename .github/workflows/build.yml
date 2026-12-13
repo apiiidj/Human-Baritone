@@ -56,6 +56,13 @@ jobs:
             dist/*fabric*.jar
             dist/checksums.txt
 
+      - name: Reset release (drop stale assets from previous builds)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          gh release delete v1.0.0-human --cleanup-tag=false 2>/dev/null || true
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:

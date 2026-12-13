@@ -74,6 +74,8 @@ public final class MineProcess extends BaritoneProcessHelper implements IMinePro
     private int humanLastOrderRollTick = 0;
     /** Minimum ticks between two order-variation rolls (avoids switching targets constantly) */
     private static final int HUMAN_ORDER_ROLL_INTERVAL = 100;
+    /** Consecutive ticks where pathfinding to the mining goal has been failing (stall detector) */
+    private int humanStallTicks = 0;
 
     public MineProcess(Baritone baritone) {
         super(baritone);
@@ -86,6 +88,7 @@ public final class MineProcess extends BaritoneProcessHelper implements IMinePro
 
     @Override
     public PathingCommand onTick(boolean calcFailed, boolean isSafeToCancel) {
+        this.updateHumanStallDetector(calcFailed);
         if (desiredQuantity > 0) {
             int curr = ctx.player().getInventory().getNonEquipmentItems().stream()
                     .filter(stack -> filter.has(stack))
@@ -160,6 +163,28 @@ public final class MineProcess extends BaritoneProcessHelper implements IMinePro
     }
 
 
+    /**
+     * Diagnostics (disable via {@code humanStallLogging}): while mining, if pathfinding to the
+     * goal keeps failing (a goal exists but no path could be found) for several seconds, log the
+     * state of the humanization features so the cause can be identified from the latest log.
+     */
+    private void updateHumanStallDetector(boolean calcFailed) {
+        if (!Baritone.settings().humanStallLogging.value) {
+            this.humanStallTicks = 0;
+            return;
+        }
+        if (calcFailed) {
+            this.humanStallTicks++;
+            if (this.humanStallTicks % 100 == 0) {
+                logDirect("[Human] No path to mining goal for " + (this.humanStallTicks / 20.0) + "s. "
+                        + "skip=" + (this.humanSkipBlock != null ? "active(" + this.humanSkipTicks + "t left)" : "off")
+                        + ", Humanizer: " + Humanizer.get().stateSummary());
+            }
+        } else {
+            this.humanStallTicks = 0;
+        }
+    }
+
     private void updateLoucaSystem() {
         Map<BlockPos, Long> copy = new HashMap<>(anticipatedDrops);
         ctx.getSelectedBlock().ifPresent(pos -> {
@@ -222,6 +247,7 @@ public final class MineProcess extends BaritoneProcessHelper implements IMinePro
                         if (Math.sqrt(d1) - Math.sqrt(d0) <= Baritone.settings().humanMineOrderMargin.value) {
                             this.humanSkipBlock = locs2.get(0);
                             this.humanSkipTicks = HUMAN_SKIP_MAX_TICKS;
+                            logDirect("[Human] Varying ore order: targeting the next-closest ore for ~2s");
                         }
                     }
                 }
@@ -570,6 +596,7 @@ public final class MineProcess extends BaritoneProcessHelper implements IMinePro
         this.humanSkipBlock = null;
         this.humanSkipTicks = 0;
         this.humanLastOrderRollTick = 0;
+        this.humanStallTicks = 0;
         if (filter != null) {
             rescan(new ArrayList<>(), new CalculationContext(baritone));
         }

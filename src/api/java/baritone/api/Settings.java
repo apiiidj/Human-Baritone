@@ -915,8 +915,11 @@ public final class Settings {
      * of the closest one (the closest stays in the list and is mined right after). The dice is
      * rolled at most once every 5 seconds, and only while the bot is not walking, so this
      * produces an occasional "change of mind" rather than constant target switching.
+     *
+     * <p>Disabled by default (0.0): changing which ore is targeted next is the most noticeable
+     * "choice" change and the easiest to mistake for a bug. Set to 0.03-0.05 to enable it.</p>
      */
-    public final Setting<Double> humanMineOrderVariationChance = new Setting<>(0.03);
+    public final Setting<Double> humanMineOrderVariationChance = new Setting<>(0.0);
 
     /**
      * Maximum extra distance (blocks) allowed for the "slightly farther" ore chosen by
@@ -958,6 +961,15 @@ public final class Settings {
      * delayed (build placements select their slot instantly).
      */
     public final Setting<Integer> humanToolSwitchDelay = new Setting<>(1);
+
+    /**
+     * Enables a stall detector for the mining session: when the bot has a mining goal but
+     * pathfinding keeps failing (no path can be found) for more than 5 seconds, a chat line is
+     * logged every 5 seconds with the internal state of the humanization features (active ore
+     * skip, pending tool switch, fatigue factor). Purely diagnostic — it never changes bot
+     * behavior, it only helps identify what is holding the bot. Set to false to silence it.
+     */
+    public final Setting<Boolean> humanStallLogging = new Setting<>(true);
 
     /**
      * When true, the player will remain with its existing look direction as often as possible.

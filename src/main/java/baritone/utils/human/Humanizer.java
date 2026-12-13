@@ -102,9 +102,15 @@ public final class Humanizer {
         }
     }
 
+    /** Hard cap (ticks) on the reaction delay: a gaussian tail times fatigue must never hold the bot */
+    private static final int MAX_REACTION_TICKS = 8;
+    /** Hard cap (ticks) on the gap delay between two broken blocks */
+    private static final int MAX_GAP_TICKS = 6;
+
     /**
      * Gaussian reaction delay (ticks) before starting to hit a new block, scaled by fatigue.
-     * Humans need a few ticks to notice a block and start swinging.
+     * Humans need a few ticks to notice a block and start swinging. Capped at
+     * {@value #MAX_REACTION_TICKS} ticks so the tail of the distribution can never stall the bot.
      */
     public int sampleReactionTicks() {
         if (!Baritone.settings().humanMineEnabled.value) {
@@ -112,12 +118,12 @@ public final class Humanizer {
         }
         double mean = Baritone.settings().humanMineReactionMean.value;
         double std = Baritone.settings().humanMineReactionStdDev.value;
-        return (int) Math.max(0, Math.round(this.random.gaussian(mean * this.random.fatigue(), std)));
+        return (int) Math.min(MAX_REACTION_TICKS, Math.max(0, Math.round(this.random.gaussian(mean * this.random.fatigue(), std))));
     }
 
     /**
      * Log-normal pause (ticks) after a block has broken, before the next one may be hit.
-     * Mostly short, occasionally longer (sigma fixed to 0.5, human pause shape).
+     * Mostly short, occasionally longer. Capped at {@value #MAX_GAP_TICKS} ticks.
      */
     public int sampleGapTicks() {
         if (!Baritone.settings().humanMineEnabled.value) {
@@ -125,7 +131,20 @@ public final class Humanizer {
         }
         double mean = Baritone.settings().humanMineGapMean.value;
         double sigma = Math.max(0.1, Math.min(1.5, Baritone.settings().humanMineGapStdDev.value));
-        return (int) Math.max(0, Math.round(this.random.logNormal(mean * this.random.fatigue(), sigma)));
+        return (int) Math.min(MAX_GAP_TICKS, Math.max(0, Math.round(this.random.logNormal(mean * this.random.fatigue(), sigma))));
+    }
+
+    /**
+     * Short summary of the internal state, used by the stall detector log lines so a stuck bot
+     * can be diagnosed from the latest log.
+     */
+    public String stateSummary() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("fatigue=").append(String.format(java.util.Locale.ROOT, "%.2f", this.random.fatigue()));
+        if (this.pendingSlotTicks > 0 && this.pendingSlot >= 0) {
+            sb.append(" toolSwitch=").append(this.pendingSlotTicks).append("t->slot").append(this.pendingSlot);
+        }
+        return sb.toString();
     }
 
     /**

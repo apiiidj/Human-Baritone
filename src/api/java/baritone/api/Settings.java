@@ -822,8 +822,9 @@ public final class Settings {
      * Maximum angular speed (degrees per tick) of a humanized look sweep. The actual speed of
      * each sweep is a random value between {@link #humanRotationSpeedMin} and this value, scaled
      * by the slowly drifting fatigue factor, so no two sweeps look identical. Aiming at a block
-     * to break or interact with always uses at least this value: the crosshair only deals damage
-     * while it is on the block, so block aiming must converge in a couple of ticks.
+     * to break or interact with uses at least half of this value (minimum 16 deg/tick): the
+     * crosshair only deals damage while it is on the block, so block aiming must converge in a
+     * few ticks — but a full-speed snap reads as a bot.
      */
     public final Setting<Double> humanRotationSpeedMax = new Setting<>(30.0);
 
@@ -879,7 +880,7 @@ public final class Settings {
      * Mean (ticks) of the gaussian reaction delay before the first hit on a new block. A human
      * needs a few ticks to notice a block and start swinging. Scaled by the fatigue factor.
      */
-    public final Setting<Double> humanMineReactionMean = new Setting<>(3.0);
+    public final Setting<Double> humanMineReactionMean = new Setting<>(2.5);
 
     /**
      * Standard deviation (ticks) of the gaussian reaction delay. Occasionally the reaction is
@@ -891,7 +892,7 @@ public final class Settings {
      * Mean (ticks) of the pause between two broken blocks (applied on top of
      * {@link #blockBreakSpeed}). Scaled by the fatigue factor.
      */
-    public final Setting<Double> humanMineGapMean = new Setting<>(1.5);
+    public final Setting<Double> humanMineGapMean = new Setting<>(1.0);
 
     /**
      * Spread (sigma of the underlying log-normal, kept between 0.1 and 1.5) of the pause between
@@ -940,19 +941,19 @@ public final class Settings {
      * applied to flat walking movements (traverse/diagonal) that are not breaking blocks, on
      * the ground, not sneaking, with no descend/fall/parkour/ascend immediately ahead.
      */
-    public final Setting<Double> humanJumpTimingChance = new Setting<>(0.05);
+    public final Setting<Double> humanJumpTimingChance = new Setting<>(0.02);
 
     /**
      * Probability (0 to 1) that sprint starts 1 tick late (the player walks one tick first) on
      * flat, edge-free walking. Same safety conditions as {@link #humanJumpTimingChance}.
      */
-    public final Setting<Double> humanSprintDelayChance = new Setting<>(0.05);
+    public final Setting<Double> humanSprintDelayChance = new Setting<>(0.03);
 
     /**
      * Probability (0 to 1), per boundary between two flat walking movements, that the bot
      * hesitates for 1 tick before starting the next one.
      */
-    public final Setting<Double> humanMicroPauseChance = new Setting<>(0.003);
+    public final Setting<Double> humanMicroPauseChance = new Setting<>(0.002);
 
     /**
      * Maximum extra ticks (0 to disable the delay) by which a hotbar tool switch requested for
@@ -970,6 +971,16 @@ public final class Settings {
      * behavior, it only helps identify what is holding the bot. Set to false to silence it.
      */
     public final Setting<Boolean> humanStallLogging = new Setting<>(true);
+
+    /**
+     * Extra distance (blocks) added to the PathExecutor off-path thresholds (base: 2.0 soft /
+     * 3.0 hard) while the bot is walking. Humanized step-ups can nudge the player a little off
+     * the exact path line for a tick or two; with the stock thresholds that occasionally cancels
+     * a path mid-step, which reads as the bot "giving up" and taking a weird new route. 0.5 lets
+     * the step finish and re-align instead of canceling. Set to 0 to restore the stock
+     * thresholds exactly.
+     */
+    public final Setting<Double> humanOffPathTolerance = new Setting<>(0.5);
 
     /**
      * When true, the player will remain with its existing look direction as often as possible.

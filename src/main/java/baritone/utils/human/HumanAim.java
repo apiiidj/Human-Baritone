@@ -123,10 +123,11 @@ public final class HumanAim {
 
         double speed = this.random.uniform(minSpeed(), maxSpeed());
         if (this.isInteract) {
-            // aiming at a block to break/interact must converge fast: the crosshair only
-            // deals damage while it is actually on the block, so a long sweep costs real
-            // mining time. A human aims at a block they are about to hit quickly.
-            speed = Math.max(speed, 30.0);
+            // aiming at a block to break/interact must converge in a few ticks: the crosshair
+            // only deals damage while it is on the block. But not "snappy" fast either — a head
+            // turn of 600 deg/s reads as a bot. Floor at half the configured max speed
+            // (at least 16 deg/s), which keeps a 90-degree turn to ~5-6 ticks.
+            speed = Math.max(speed, Math.max(16.0, maxSpeed() * 0.5));
         } else {
             // casual glances (walking direction, looking around) are slower
             speed *= 0.7;

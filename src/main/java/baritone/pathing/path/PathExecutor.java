@@ -144,7 +144,7 @@ public class PathExecutor implements IPathExecutor, Helper {
             }
         }
         Tuple<Double, BlockPos> status = closestPathPos(path);
-        if (possiblyOffPath(status, MAX_DIST_FROM_PATH)) {
+        if (possiblyOffPath(status, MAX_DIST_FROM_PATH + Baritone.settings().humanOffPathTolerance.value)) {
             ticksAway++;
             System.out.println("FAR AWAY FROM PATH FOR " + ticksAway + " TICKS. Current distance: " + status.getA() + ". Threshold: " + MAX_DIST_FROM_PATH);
             if (ticksAway > MAX_TICKS_AWAY) {
@@ -155,7 +155,7 @@ public class PathExecutor implements IPathExecutor, Helper {
         } else {
             ticksAway = 0;
         }
-        if (possiblyOffPath(status, MAX_MAX_DIST_FROM_PATH)) { // ok, stop right away, we're way too far.
+        if (possiblyOffPath(status, MAX_MAX_DIST_FROM_PATH + Baritone.settings().humanOffPathTolerance.value)) { // ok, stop right away, we're way too far.
             logDebug("too far from path");
             cancel();
             return false;

@@ -36,7 +36,9 @@ jobs:
         run: chmod +x gradlew
 
       - name: Build with Gradle
-        run: ./gradlew build --no-daemon --stacktrace
+        run: |
+          set -o pipefail
+          ./gradlew build --no-daemon --stacktrace 2>&1 | tee gradle_build.log
 
       - name: List dist artifacts
         run: ls -la dist/ || true
@@ -67,28 +69,31 @@ jobs:
           draft: false
           prerelease: false
 
-      - name: Post build log tail on failure
+      - name: Capture build error to ci-logs branch
         if: failure()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set +e
-          gh label create ci-build-log --force >/dev/null 2>&1
-          gh run view "$GITHUB_RUN_ID" --log > full_run_log.txt 2>&1
           {
-            echo "Run $GITHUB_RUN_ID on $GITHUB_REF failed:"
-            echo
-            echo '```'
-            tail -n 300 full_run_log.txt
-            echo '```'
-          } > log_tail.md
-          if [ ! -s full_run_log.txt ]; then
-            echo "No log available from the API" >> log_tail.md
+            echo "Run $GITHUB_RUN_ID on $GITHUB_REF failed: $(date -u)"
+            echo "====================================="
+            tail -n 400 gradle_build.log 2>/dev/null || echo "no gradle_build.log captured"
+          } > ci_error_tail.txt
+          # commit the tail to a dedicated ci-logs branch so it can be read via the API
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git config user.name "ci-log-capture"
+          git config user.email "ci-log-capture@users.noreply.github.com"
+          if git ls-remote --exit-code origin ci-logs >/dev/null 2>&1; then
+            git fetch --depth 1 origin ci-logs
+            git checkout -B ci-logs FETCH_HEAD
+          else
+            git checkout --orphan ci-logs
+            git rm -rf --quiet . 2>/dev/null || true
           fi
-          issue=$(gh issue list --label ci-build-log --state open --json number --jq '.[0].number // empty')
-          if [ -z "$issue" ]; then
-            issue=$(gh issue create --title "CI build log (auto)" --label ci-build-log \
-              --body "Auto-updated by the Build workflow with the tail of the latest failing run." \
-              --json number -q .number)
-          fi
-          gh issue comment "$issue" --body-file log_tail.md
+          mkdir -p ci-logs
+          cp ci_error_tail.txt "ci-logs/run-${GITHUB_RUN_ID}.txt"
+          git add ci-logs
+          git commit -m "CI log run ${GITHUB_RUN_ID}" --quiet
+          git push --force --quiet origin ci-logs
+          echo "log written to ci-logs/run-${GITHUB_RUN_ID}.txt"

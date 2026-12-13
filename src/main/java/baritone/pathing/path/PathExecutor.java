@@ -571,6 +571,8 @@ public class PathExecutor implements IPathExecutor, Helper {
     private void applyHumanMovementTiming(Movement movement) {
         boolean jumpForced = behavior.baritone.getInputOverrideHandler().isInputForcedDown(Input.JUMP);
         if (Baritone.settings().humanMovementEnabled.value
+                && this.currentMovementOriginalCostEstimate != null && this.ticksOnCurrent <= this.currentMovementOriginalCostEstimate // never add friction while the movement is already struggling (keeps the timeout clean, no stuck-bot amplification)
+                && this.flight == null // never delay while a sprint-jump (gap/ceiling boost) is planned or in the air
                 && this.isFlatWalkingMovement(movement)
                 && this.safeToHesitate()) {
             if (this.sprintNextTick && Humanizer.get().rollSprintDelay()) {

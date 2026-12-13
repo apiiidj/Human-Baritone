@@ -56,7 +56,7 @@ import static baritone.api.pathing.movement.ActionCosts.COST_INF;
 public final class MineProcess extends BaritoneProcessHelper implements IMineProcess {
 
     /** Max ticks the "skip the closest ore" human order variation may last */
-    private static final int HUMAN_SKIP_MAX_TICKS = 100;
+    private static final int HUMAN_SKIP_MAX_TICKS = 40;
 
     private BlockOptionalMetaLookup filter;
     private List<BlockPos> knownOreLocations;
@@ -70,6 +70,10 @@ public final class MineProcess extends BaritoneProcessHelper implements IMinePro
     /** Ore the human order variation is temporarily skipping (a closer one targeted first) */
     private BlockPos humanSkipBlock;
     private int humanSkipTicks;
+    /** Last tick (of {@link #tickCount}) the order-variation dice was rolled */
+    private int humanLastOrderRollTick = 0;
+    /** Minimum ticks between two order-variation rolls (avoids switching targets constantly) */
+    private static final int HUMAN_ORDER_ROLL_INTERVAL = 100;
 
     public MineProcess(Baritone baritone) {
         super(baritone);
@@ -205,12 +209,20 @@ public final class MineProcess extends BaritoneProcessHelper implements IMinePro
                         this.humanSkipTicks = 0;
                     }
                 }
-                if (this.humanSkipBlock == null && locs2.size() >= 2 && Humanizer.get().rollOrderVariation()) {
-                    double d0 = ctx.playerFeet().distSqr(locs2.get(0));
-                    double d1 = ctx.playerFeet().distSqr(locs2.get(1));
-                    if (Math.sqrt(d1) - Math.sqrt(d0) <= Baritone.settings().humanMineOrderMargin.value) {
-                        this.humanSkipBlock = locs2.get(0);
-                        this.humanSkipTicks = HUMAN_SKIP_MAX_TICKS;
+                // roll the dice at most once every HUMAN_ORDER_ROLL_INTERVAL ticks, and only
+                // while the bot is not walking: switching the target mid-path would look like a
+                // bug, a human changes their mind about which nearby block to hit when idle
+                if (this.humanSkipBlock == null && locs2.size() >= 2
+                        && this.tickCount - this.humanLastOrderRollTick >= HUMAN_ORDER_ROLL_INTERVAL
+                        && !baritone.getPathingBehavior().isPathing()) {
+                    this.humanLastOrderRollTick = this.tickCount;
+                    if (Humanizer.get().rollOrderVariation()) {
+                        double d0 = ctx.playerFeet().distSqr(locs2.get(0));
+                        double d1 = ctx.playerFeet().distSqr(locs2.get(1));
+                        if (Math.sqrt(d1) - Math.sqrt(d0) <= Baritone.settings().humanMineOrderMargin.value) {
+                            this.humanSkipBlock = locs2.get(0);
+                            this.humanSkipTicks = HUMAN_SKIP_MAX_TICKS;
+                        }
                     }
                 }
                 if (this.humanSkipBlock != null) {
@@ -557,6 +569,7 @@ public final class MineProcess extends BaritoneProcessHelper implements IMinePro
         this.anticipatedDrops = new HashMap<>();
         this.humanSkipBlock = null;
         this.humanSkipTicks = 0;
+        this.humanLastOrderRollTick = 0;
         if (filter != null) {
             rescan(new ArrayList<>(), new CalculationContext(baritone));
         }

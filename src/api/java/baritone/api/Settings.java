@@ -813,17 +813,19 @@ public final class Settings {
     public final Setting<Boolean> humanRotationEnabled = new Setting<>(true);
 
     /**
-     * Minimum angular speed (degrees per tick) of a humanized look sweep. Sweeps are slower for
-     * block interactions (reaching for a block) than for casual glances.
+     * Minimum angular speed (degrees per tick) of a humanized look sweep. Casual glances
+     * (walking direction, looking around) are slowed to 70% of this range.
      */
-    public final Setting<Double> humanRotationSpeedMin = new Setting<>(10.0);
+    public final Setting<Double> humanRotationSpeedMin = new Setting<>(12.0);
 
     /**
      * Maximum angular speed (degrees per tick) of a humanized look sweep. The actual speed of
      * each sweep is a random value between {@link #humanRotationSpeedMin} and this value, scaled
-     * by the slowly drifting fatigue factor, so no two sweeps look identical.
+     * by the slowly drifting fatigue factor, so no two sweeps look identical. Aiming at a block
+     * to break or interact with always uses at least this value: the crosshair only deals damage
+     * while it is on the block, so block aiming must converge in a couple of ticks.
      */
-    public final Setting<Double> humanRotationSpeedMax = new Setting<>(25.0);
+    public final Setting<Double> humanRotationSpeedMax = new Setting<>(30.0);
 
     /**
      * Probability (0 to 1) that a look sweep slightly overshoots its target before a short
@@ -877,19 +879,19 @@ public final class Settings {
      * Mean (ticks) of the gaussian reaction delay before the first hit on a new block. A human
      * needs a few ticks to notice a block and start swinging. Scaled by the fatigue factor.
      */
-    public final Setting<Double> humanMineReactionMean = new Setting<>(4.0);
+    public final Setting<Double> humanMineReactionMean = new Setting<>(3.0);
 
     /**
      * Standard deviation (ticks) of the gaussian reaction delay. Occasionally the reaction is
      * very fast, occasionally slower than the mean.
      */
-    public final Setting<Double> humanMineReactionStdDev = new Setting<>(2.0);
+    public final Setting<Double> humanMineReactionStdDev = new Setting<>(1.5);
 
     /**
      * Mean (ticks) of the pause between two broken blocks (applied on top of
      * {@link #blockBreakSpeed}). Scaled by the fatigue factor.
      */
-    public final Setting<Double> humanMineGapMean = new Setting<>(2.0);
+    public final Setting<Double> humanMineGapMean = new Setting<>(1.5);
 
     /**
      * Spread (sigma of the underlying log-normal, kept between 0.1 and 1.5) of the pause between
@@ -912,7 +914,7 @@ public final class Settings {
      * Probability (0 to 1) that MineProcess temporarily targets a slightly farther ore instead
      * of the closest one (the closest stays in the list and is mined right after).
      */
-    public final Setting<Double> humanMineOrderVariationChance = new Setting<>(0.05);
+    public final Setting<Double> humanMineOrderVariationChance = new Setting<>(0.03);
 
     /**
      * Maximum extra distance (blocks) allowed for the "slightly farther" ore chosen by
@@ -933,19 +935,19 @@ public final class Settings {
      * applied to flat walking movements (traverse/diagonal) that are not breaking blocks, on
      * the ground, not sneaking, with no descend/fall/parkour/ascend immediately ahead.
      */
-    public final Setting<Double> humanJumpTimingChance = new Setting<>(0.10);
+    public final Setting<Double> humanJumpTimingChance = new Setting<>(0.05);
 
     /**
      * Probability (0 to 1) that sprint starts 1 tick late (the player walks one tick first) on
      * flat, edge-free walking. Same safety conditions as {@link #humanJumpTimingChance}.
      */
-    public final Setting<Double> humanSprintDelayChance = new Setting<>(0.08);
+    public final Setting<Double> humanSprintDelayChance = new Setting<>(0.05);
 
     /**
      * Probability (0 to 1), per boundary between two flat walking movements, that the bot
      * hesitates for 1 tick before starting the next one.
      */
-    public final Setting<Double> humanMicroPauseChance = new Setting<>(0.005);
+    public final Setting<Double> humanMicroPauseChance = new Setting<>(0.003);
 
     /**
      * Maximum extra ticks (0 to disable the delay) by which a hotbar tool switch requested for

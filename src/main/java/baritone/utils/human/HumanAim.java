@@ -123,8 +123,13 @@ public final class HumanAim {
 
         double speed = this.random.uniform(minSpeed(), maxSpeed());
         if (this.isInteract) {
-            // reaching for a block is slower than a casual glance
-            speed *= 0.6;
+            // aiming at a block to break/interact must converge fast: the crosshair only
+            // deals damage while it is actually on the block, so a long sweep costs real
+            // mining time. A human aims at a block they are about to hit quickly.
+            speed = Math.max(speed, 30.0);
+        } else {
+            // casual glances (walking direction, looking around) are slower
+            speed *= 0.7;
         }
         speed = Math.max(1.0, speed / this.random.fatigue());
         this.ticksMain = (int) Math.min(MAX_SWEEP_TICKS, Math.max(1, Math.ceil(maxDelta / speed)));
@@ -154,6 +159,11 @@ public final class HumanAim {
         }
         this.tickIndex++;
         double noise = this.random.uniform(0, microNoise());
+        if (this.isInteract) {
+            // while aiming at a block to hit, keep the crosshair steady on the face
+            // (a few tenths of a degree of drift, not a jittering reticle)
+            noise *= 0.25;
+        }
         this.noiseYaw = (this.random.nextDouble() - 0.5) * 2 * noise;
         this.noisePitch = (this.random.nextDouble() - 0.5) * 2 * noise * 0.7;
         if (this.tickIndex >= this.ticksMain + this.ticksSettle) {

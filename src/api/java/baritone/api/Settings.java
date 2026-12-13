@@ -912,7 +912,9 @@ public final class Settings {
 
     /**
      * Probability (0 to 1) that MineProcess temporarily targets a slightly farther ore instead
-     * of the closest one (the closest stays in the list and is mined right after).
+     * of the closest one (the closest stays in the list and is mined right after). The dice is
+     * rolled at most once every 5 seconds, and only while the bot is not walking, so this
+     * produces an occasional "change of mind" rather than constant target switching.
      */
     public final Setting<Double> humanMineOrderVariationChance = new Setting<>(0.03);
 

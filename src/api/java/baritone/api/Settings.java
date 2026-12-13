@@ -880,7 +880,7 @@ public final class Settings {
      * Mean (ticks) of the gaussian reaction delay before the first hit on a new block. A human
      * needs a few ticks to notice a block and start swinging. Scaled by the fatigue factor.
      */
-    public final Setting<Double> humanMineReactionMean = new Setting<>(2.0);
+    public final Setting<Double> humanMineReactionMean = new Setting<>(1.5);
 
     /**
      * Standard deviation (ticks) of the gaussian reaction delay. Occasionally the reaction is
@@ -892,7 +892,7 @@ public final class Settings {
      * Mean (ticks) of the pause between two broken blocks (applied on top of
      * {@link #blockBreakSpeed}). Scaled by the fatigue factor.
      */
-    public final Setting<Double> humanMineGapMean = new Setting<>(0.8);
+    public final Setting<Double> humanMineGapMean = new Setting<>(0.5);
 
     /**
      * Spread (sigma of the underlying log-normal, kept between 0.1 and 1.5) of the pause between
@@ -930,13 +930,12 @@ public final class Settings {
     public final Setting<Double> humanMineOrderMargin = new Setting<>(6.0);
 
     /**
-     * Mines a target ore in place when it is within real reach of the bot (about 4 blocks, e.g.
-     * directly in front) instead of always pathing to a stand-position first. In dense ore
+     * Mines a target ore in place when it is within real reach of the bot (full vanilla reach,
+     * e.g. directly in front) instead of always pathing to a stand-position first. In dense ore
      * clusters the path to a stand-position frequently fails (the bot is surrounded), which
      * otherwise blacklists the closest ore and sends the bot to a far one; this makes the bot
      * just mine whatever is in front of it, like a human would. Only kicks in when the bot is on
-     * the ground and no column ("shaft") ore is being mined. Disable to restore the stock
-     * path-then-mine behavior.
+     * the ground. Disable to restore the stock path-then-mine behavior.
      */
     public final Setting<Boolean> humanMineInPlaceReachable = new Setting<>(true);
 

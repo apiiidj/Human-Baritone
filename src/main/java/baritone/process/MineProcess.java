@@ -76,8 +76,9 @@ public final class MineProcess extends BaritoneProcessHelper implements IMinePro
     private static final int HUMAN_ORDER_ROLL_INTERVAL = 100;
     /** Consecutive ticks where pathfinding to the mining goal has been failing (stall detector) */
     private int humanStallTicks = 0;
-    /** Squared max distance (blocks) for "mine the ore right in front of me" in-place mining */
-    private static final double HUMAN_IN_PLACE_RADIUS_SQR = 4.0 * 4.0;
+    /** Squared max distance (blocks) for "mine the ore right in front of me" in-place mining
+     * (vanilla block reach is 4.5, so 5.0 covers everything actually hittable) */
+    private static final double HUMAN_IN_PLACE_RADIUS_SQR = 5.0 * 5.0;
     /** Tick counter used to rate-limit the in-place mining log line */
     private int humanInPlaceLogTicks = 0;
 
@@ -161,9 +162,13 @@ public final class MineProcess extends BaritoneProcessHelper implements IMinePro
         // very ore it should mine), which normally blacklists the closest ore and sends the bot to
         // a far one. Generalize the in-place mining: if a target ore is within real reach of where
         // the bot stands (e.g. directly in front), mine it here instead of abandoning the cluster.
+        // Note: no "!shaft.isPresent()" gate here — in a dense cluster a block in the player's own
+        // column is often NOT reachable (it's behind/below the bot), which would otherwise send the
+        // bot to a stand position for the whole session. The shaft branch above already handles the
+        // reachable column case and returned; anything reachable here is fair game to mine in place.
         if (Baritone.settings().humanMineEnabled.value
                 && Baritone.settings().humanMineInPlaceReachable.value
-                && !shaft.isPresent() && ctx.player().onGround() && isSafeToCancel) {
+                && ctx.player().onGround() && isSafeToCancel) {
             BlockPos inPlace = null;
             double best = Double.MAX_VALUE;
             for (BlockPos pos : curr) {
@@ -184,8 +189,19 @@ public final class MineProcess extends BaritoneProcessHelper implements IMinePro
                 if (!RotationUtils.reachable(ctx, pos).isPresent()) {
                     continue;
                 }
-                best = d;
-                inPlace = pos;
+                // score = distance + turn cost, like a human standing in front of a wall: a block
+                // that needs a 90° turn is treated as ~1.5 blocks farther than one that isn't
+                double targetYaw = Math.toDegrees(Math.atan2(-(pos.getX() - ctx.playerFeet().getX()), pos.getZ() - ctx.playerFeet().getZ()));
+                double delta = ((targetYaw - ctx.playerRotations().getYaw()) % 360.0) + 360.0;
+                delta %= 360.0;
+                if (delta > 180.0) {
+                    delta = 360.0 - delta;
+                }
+                double score = d + (delta / 90.0) * 1.5;
+                if (score < best) {
+                    best = score;
+                    inPlace = pos;
+                }
             }
             if (inPlace != null) {
                 Optional<Rotation> rot = RotationUtils.reachable(ctx, inPlace);

@@ -1,0 +1,67 @@
+# Builds Human-Baritone (Baritone fork, Fabric 1.21.11) and publishes the jar.
+# JDK 21: required by Minecraft 1.21.11 (see gradle.properties: java_version=21,
+# and the upstream cabaletta/baritone 1.21.11 CI which uses the same toolchain).
+
+name: Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - "arena/22419b9c-human-baritone"
+
+permissions:
+  contents: write # creating/updating the GitHub Release with the jar
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: gradle
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Build with Gradle
+        run: ./gradlew build --no-daemon
+
+      - name: List dist artifacts
+        run: ls -la dist/ || true
+
+      - name: Upload Fabric jar (artifact)
+        uses: actions/upload-artifact@v6
+        with:
+          name: baritone-fabric-1.21.11
+          path: |
+            dist/baritone-fabric-*.jar
+            dist/checksums.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0-human
+          name: "Human-Baritone 1.0.0 (Fabric 1.21.11)"
+          body: |
+            Humanized `#mine` fork of [Baritone](https://github.com/cabaletta/baritone) (branch `1.21.11`) for **Minecraft 1.21.11 on Fabric**.
+
+            Drop the jar into your `mods/` folder and run `#mine diamond_ore` etc.
+            All humanization features are toggleable via `#set humanRotationEnabled` / `#set humanMineEnabled` / `#set humanMovementEnabled` (see README for the full list).
+
+            Original Baritone: LGPL-3.0, (c) Leijurv & contributors — license and credits preserved.
+          files: |
+            dist/baritone-fabric-*.jar
+          overwrite: true
+          draft: false
+          prerelease: false

@@ -26,6 +26,9 @@ import baritone.api.event.events.*;
 import baritone.api.utils.IPlayerContext;
 import baritone.api.utils.Rotation;
 import baritone.behavior.look.ForkableRandom;
+import baritone.utils.human.HumanAim;
+import baritone.utils.human.HumanIdleLook;
+import baritone.utils.human.Humanizer;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 
 import java.util.ArrayDeque;
@@ -52,20 +55,24 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
     private Rotation prevRotation;
 
     private final AimProcessor processor;
+    private final HumanIdleLook idleLook;
 
     private final Deque<Float> smoothYawBuffer;
     private final Deque<Float> smoothPitchBuffer;
 
     public LookBehavior(Baritone baritone) {
         super(baritone);
-        this.processor = new AimProcessor(baritone.getPlayerContext());
+        this.processor = new AimProcessor(baritone.getPlayerContext(), false);
+        this.idleLook = new HumanIdleLook(Humanizer.get().random());
         this.smoothYawBuffer = new ArrayDeque<>();
         this.smoothPitchBuffer = new ArrayDeque<>();
     }
 
     @Override
     public void updateTarget(Rotation rotation, boolean blockInteract) {
-        this.target = new Target(rotation, Target.Mode.resolve(ctx, blockInteract));
+        // a real aim target just arrived: stop any idle wandering, the sweep will take over
+        this.idleLook.onTargetArrived();
+        this.target = new Target(rotation, Target.Mode.resolve(ctx, blockInteract), blockInteract);
     }
 
     @Override
@@ -84,6 +91,12 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
     public void onPlayerUpdate(PlayerUpdateEvent event) {
 
         if (this.target == null) {
+            // no aim this tick: if we're pathing (mid-fall, waiting for a calculation, ...) let the
+            // camera wander a little like a human would. never active outside of pathing, so manual
+            // play is never touched
+            if (baritone.getPathingBehavior().isPathing()) {
+                this.idleLook.tick(ctx);
+            }
             return;
         }
 
@@ -95,9 +108,17 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
                 }
 
                 this.prevRotation = new Rotation(ctx.player().getYRot(), ctx.player().getXRot());
-                final Rotation actual = this.processor.peekRotation(this.target.rotation);
-                ctx.player().setYRot(actual.getYaw());
-                ctx.player().setXRot(actual.getPitch());
+                if (ctx.player().isFallFlying()) {
+                    // elytra steering is planned against instant convergence: keep the exact
+                    // stock behavior in the air so flight paths are never degraded
+                    final Rotation actual = this.processor.peekRotation(this.target.rotation);
+                    ctx.player().setYRot(actual.getYaw());
+                    ctx.player().setXRot(actual.getPitch());
+                } else {
+                    final Rotation actual = this.processor.humanPeekRotation(this.target.rotation, this.target.blockInteract);
+                    ctx.player().setYRot(actual.getYaw());
+                    ctx.player().setXRot(actual.getPitch());
+                }
                 break;
             }
             case POST: {
@@ -149,10 +170,13 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
     public void onWorldEvent(WorldEvent event) {
         this.serverRotation = null;
         this.target = null;
+        this.processor.resetHumanAim();
+        this.idleLook.onTargetArrived();
     }
 
     public void pig() {
         if (this.target != null) {
+            // while riding (fireworks, ...) the camera must track the target exactly
             final Rotation actual = this.processor.peekRotation(this.target.rotation);
             ctx.player().setYRot(actual.getYaw());
         }
@@ -169,6 +193,10 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
     @Override
     public void onPlayerRotationMove(RotationMoveEvent event) {
         if (this.target != null) {
+            // IMPORTANT: this event overwrites the player's rotation at the head of
+            // Entity.moveRelative, i.e. it literally sets the walking direction.
+            // It must stay an instant snap or the path would drift; the humanized sweep is
+            // purely visual (PlayerUpdateEvent.PRE) and does not apply while walking.
             final Rotation actual = this.processor.peekRotation(this.target.rotation);
             event.setYaw(actual.getYaw());
             event.setPitch(actual.getPitch());
@@ -177,8 +205,8 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
 
     private static final class AimProcessor extends AbstractAimProcessor {
 
-        public AimProcessor(final IPlayerContext ctx) {
-            super(ctx);
+        public AimProcessor(final IPlayerContext ctx, final boolean simulation) {
+            super(ctx, simulation);
         }
 
         @Override
@@ -195,9 +223,16 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
         private double randomYawOffset;
         private double randomPitchOffset;
 
-        public AbstractAimProcessor(IPlayerContext ctx) {
+        /**
+         * Human head-movement state. Null for simulation forks: pathfinding/elytra planning keeps
+         * the historical instant-convergence behavior and only the real camera is humanized.
+         */
+        private final HumanAim humanAim;
+
+        public AbstractAimProcessor(IPlayerContext ctx, boolean simulation) {
             this.ctx = ctx;
             this.rand = new ForkableRandom();
+            this.humanAim = simulation ? null : new HumanAim(Humanizer.get().random());
         }
 
         private AbstractAimProcessor(final AbstractAimProcessor source) {
@@ -205,12 +240,40 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
             this.rand = source.rand.fork();
             this.randomYawOffset = source.randomYawOffset;
             this.randomPitchOffset = source.randomPitchOffset;
+            // fork = simulation: no human sweep state, planning stays deterministic
+            this.humanAim = null;
+        }
+
+        /** Cancels any in-flight human sweep (world reload, teleport...) */
+        public void resetHumanAim() {
+            if (this.humanAim != null) {
+                this.humanAim.reset();
+            }
         }
 
         @Override
         public final Rotation peekRotation(final Rotation rotation) {
-            final Rotation prev = this.getPrevRotation();
+            return this.computeRotation(rotation, this.getPrevRotation());
+        }
 
+        /**
+         * Same as {@link #peekRotation(Rotation)} but also drives the human head-movement state:
+         * the returned angle is where the camera should actually be this tick (mid-sweep, or
+         * resting with micro-noise on the target), not where the mouse math would snap it to.
+         *
+         * @param rotation      the desired rotation
+         * @param blockInteract whether the look is aimed at a block to interact with
+         */
+        public final Rotation humanPeekRotation(final Rotation rotation, final boolean blockInteract) {
+            final Rotation prev = this.getPrevRotation();
+            if (this.humanAim != null && Baritone.settings().humanRotationEnabled.value) {
+                // idempotent within a tick: same target re-asserted does not restart the sweep
+                this.humanAim.onTargetUpdate(rotation, blockInteract, prev);
+            }
+            return this.computeRotation(rotation, prev);
+        }
+
+        private Rotation computeRotation(final Rotation rotation, final Rotation prev) {
             float desiredYaw = rotation.getYaw();
             float desiredPitch = rotation.getPitch();
 
@@ -218,6 +281,17 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
             // and it's safe to adjust it to a normal level
             if (desiredPitch == prev.getPitch()) {
                 desiredPitch = nudgeToLevel(desiredPitch);
+            }
+
+            if (this.humanAim != null && Baritone.settings().humanRotationEnabled.value) {
+                final double humanYaw = this.humanAim.yaw();
+                final double humanPitch = this.humanAim.pitch();
+                if (!Double.isNaN(humanYaw)) {
+                    desiredYaw = (float) humanYaw;
+                }
+                if (!Double.isNaN(humanPitch)) {
+                    desiredPitch = (float) humanPitch;
+                }
             }
 
             desiredYaw += this.randomYawOffset;
@@ -241,6 +315,10 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
                 random *= 4;
             }
             this.randomYawOffset += random * Baritone.settings().randomLooking113.value;
+
+            if (this.humanAim != null) {
+                this.humanAim.tick();
+            }
         }
 
         @Override
@@ -311,10 +389,13 @@ public final class LookBehavior extends Behavior implements ILookBehavior {
 
         public final Rotation rotation;
         public final Mode mode;
+        /** Whether this aim is at a block to interact with (drives face jitter + slower reach) */
+        public final boolean blockInteract;
 
-        public Target(Rotation rotation, Mode mode) {
+        public Target(Rotation rotation, Mode mode, boolean blockInteract) {
             this.rotation = rotation;
             this.mode = mode;
+            this.blockInteract = blockInteract;
         }
 
         enum Mode {

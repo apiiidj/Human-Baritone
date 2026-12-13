@@ -32,6 +32,7 @@ import baritone.pathing.movement.MovementHelper;
 import baritone.pathing.movement.MovementState;
 import baritone.pathing.movement.movements.*;
 import baritone.utils.BlockStateInterface;
+import baritone.utils.human.Humanizer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Vec3i;
 import net.minecraft.util.Tuple;
@@ -77,6 +78,11 @@ public class PathExecutor implements IPathExecutor, Helper {
     private boolean sprintNextTick;
     private SprintJump flight;
 
+    /** Ticks left of a human hesitation between two flat movements (1 when rolled) */
+    private int humanPauseTicks = 0;
+    /** Whether the jump input was forced on the previous tick (edge detection for delayed jumps) */
+    private boolean humanJumpWasForced = false;
+
     public PathExecutor(PathingBehavior behavior, IPath path) {
         this.behavior = behavior;
         this.ctx = behavior.ctx;
@@ -91,6 +97,14 @@ public class PathExecutor implements IPathExecutor, Helper {
      * not sneaking out over lava), false otherwise
      */
     public boolean onTick() {
+        if (this.humanPauseTicks > 0) {
+            if (!ctx.player().onGround()) {
+                this.humanPauseTicks = 0; // we're already moving; don't hold a movement hostage in the air
+            } else {
+                this.humanPauseTicks--;
+                return false; // a human hesitated for a tick between two flat movements
+            }
+        }
         if (flight != null && fly()) {
             return false; // mid air is not a stable state, no matter what the movement we left behind thinks
         }
@@ -235,10 +249,15 @@ public class PathExecutor implements IPathExecutor, Helper {
             //System.out.println("Movement done, next path");
             pathPosition++;
             onChangeInPathPosition();
+            if (this.shouldHumanMicroPause()) {
+                this.humanPauseTicks = 1;
+                return false;
+            }
             onTick();
             return true;
         } else {
             sprintNextTick = shouldSprintNextTick();
+            this.applyHumanMovementTiming(movement);
             if (!sprintNextTick) {
                 ctx.player().setSprinting(false); // letting go of control doesn't make you stop sprinting actually
             }
@@ -532,6 +551,86 @@ public class PathExecutor implements IPathExecutor, Helper {
         behavior.baritone.getLookBehavior().updateTarget(flight.steer(ctx), false);
         behavior.baritone.getInputOverrideHandler().setInputForceState(Input.MOVE_FORWARD, true);
         behavior.baritone.getInputOverrideHandler().setInputForceState(Input.JUMP, takeoff);
+    }
+
+    /**
+     * Human timing variations on top of the strict path execution (all no-ops when
+     * {@code humanMovementEnabled} is off):
+     *
+     * <ul>
+     *   <li>an occasional 1-tick delay before the sprint starts (the player walks one tick)</li>
+     *   <li>an occasional 1-tick delay of the jump on its rising edge (the movement re-requests
+     *       the jump the next tick, so the jump simply starts late; a 1-tick pulse such as a
+     *       head-hit boost is then simply skipped, which only costs the optimization)</li>
+     * </ul>
+     *
+     * <p>Safety: only ever applied to flat walking movements (traverse/diagonal) that are not
+     * breaking blocks, on the ground, not sneaking, with no edge or precise-timing movement
+     * (descend/fall/parkour/ascend) immediately ahead.</p>
+     */
+    private void applyHumanMovementTiming(Movement movement) {
+        boolean jumpForced = behavior.baritone.getInputOverrideHandler().isInputForcedDown(Input.JUMP);
+        if (Baritone.settings().humanMovementEnabled.value
+                && this.isFlatWalkingMovement(movement)
+                && this.safeToHesitate()) {
+            if (this.sprintNextTick && Humanizer.get().rollSprintDelay()) {
+                this.sprintNextTick = false;
+            }
+            if (jumpForced && !this.humanJumpWasForced && Humanizer.get().rollJumpTimingDelay()) {
+                behavior.baritone.getInputOverrideHandler().setInputForceState(Input.JUMP, false);
+            }
+        }
+        this.humanJumpWasForced = behavior.baritone.getInputOverrideHandler().isInputForcedDown(Input.JUMP);
+    }
+
+    /**
+     * Rolls the 1-tick hesitation before starting the movement that is about to begin
+     * (called right after a movement completed and the path position advanced).
+     */
+    private boolean shouldHumanMicroPause() {
+        if (!Baritone.settings().humanMovementEnabled.value) {
+            return false;
+        }
+        if (!ctx.player().onGround()) {
+            return false;
+        }
+        if (pathPosition >= path.length()) {
+            return false;
+        }
+        Movement next = (Movement) path.movements().get(pathPosition);
+        if (!this.isFlatWalkingMovement(next)) {
+            return false;
+        }
+        if (pathPosition + 1 < path.length()) {
+            IMovement after = path.movements().get(pathPosition + 1);
+            if (after instanceof MovementDescend || after instanceof MovementFall || after instanceof MovementParkour) {
+                return false; // the hesitation could land us on the wrong side of an edge
+            }
+        }
+        return Humanizer.get().rollMicroPause();
+    }
+
+    /** A flat, non-breaking walking movement — the only context where a tick of hesitation is harmless */
+    private boolean isFlatWalkingMovement(Movement movement) {
+        return (movement instanceof MovementTraverse || movement instanceof MovementDiagonal)
+                && (movement.toBreakCached == null || movement.toBreakCached.isEmpty());
+    }
+
+    private boolean safeToHesitate() {
+        if (!ctx.player().onGround()) {
+            return false;
+        }
+        if (behavior.baritone.getInputOverrideHandler().isInputForcedDown(Input.SNEAK)) {
+            return false;
+        }
+        if (pathPosition + 1 < path.length()) {
+            IMovement next = path.movements().get(pathPosition + 1);
+            if (next instanceof MovementDescend || next instanceof MovementFall
+                    || next instanceof MovementParkour || next instanceof MovementAscend) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**

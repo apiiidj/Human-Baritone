@@ -92,6 +92,7 @@ public final class InputOverrideHandler extends Behavior implements IInputOverri
         }
         blockBreakHelper.tick(isInputForcedDown(Input.CLICK_LEFT));
         blockPlaceHelper.tick(isInputForcedDown(Input.CLICK_RIGHT));
+        Humanizer.get().onTick(); // fatigue drift + delayed tool switch
 
         if (inControl()) {
             if (ctx.player().input.getClass() != PlayerMovementInput.class) {

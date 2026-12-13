@@ -29,6 +29,7 @@ import baritone.pathing.movement.MovementState.MovementTarget;
 import baritone.pathing.precompute.Ternary;
 import baritone.utils.BlockStateInterface;
 import baritone.utils.ToolSet;
+import baritone.utils.human.Humanizer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
@@ -671,7 +672,11 @@ public interface MovementHelper extends ActionCosts, Helper {
     }
 
     /**
-     * AutoTool for a specific block with precomputed ToolSet data
+     * AutoTool for a specific block with precomputed ToolSet data.
+     *
+     * <p>The slot change goes through {@link baritone.utils.human.Humanizer} so it can be delayed
+     * by a human-plausible number of ticks (0 by default when disabled): a person doesn't flip
+     * the hotbar in the very same tick they start swinging at a new block.</p>
      *
      * @param ctx The player context
      * @param b   the blockstate to mine
@@ -679,7 +684,7 @@ public interface MovementHelper extends ActionCosts, Helper {
      */
     static void switchToBestToolFor(IPlayerContext ctx, BlockState b, ToolSet ts, boolean preferSilkTouch) {
         if (Baritone.settings().autoTool.value && !Baritone.settings().assumeExternalAutoTool.value) {
-            ctx.player().getInventory().setSelectedSlot(ts.getBestSlot(b.getBlock(), preferSilkTouch));
+            Humanizer.get().queueSlotChange(ctx.player(), ts.getBestSlot(b.getBlock(), preferSilkTouch));
         }
     }
 

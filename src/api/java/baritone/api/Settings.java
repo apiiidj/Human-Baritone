@@ -806,6 +806,156 @@ public final class Settings {
     public final Setting<Integer> smoothLookTicks = new Setting<>(5);
 
     /**
+     * Master switch for the humanized rotation system: eased sweeps with variable speed, slight
+     * overshoot and correction, micro-noise, idle look and face jitter. When false, rotations
+     * snap to the target in a single mouse step exactly like stock Baritone.
+     */
+    public final Setting<Boolean> humanRotationEnabled = new Setting<>(true);
+
+    /**
+     * Minimum angular speed (degrees per tick) of a humanized look sweep. Sweeps are slower for
+     * block interactions (reaching for a block) than for casual glances.
+     */
+    public final Setting<Double> humanRotationSpeedMin = new Setting<>(10.0);
+
+    /**
+     * Maximum angular speed (degrees per tick) of a humanized look sweep. The actual speed of
+     * each sweep is a random value between {@link #humanRotationSpeedMin} and this value, scaled
+     * by the slowly drifting fatigue factor, so no two sweeps look identical.
+     */
+    public final Setting<Double> humanRotationSpeedMax = new Setting<>(25.0);
+
+    /**
+     * Probability (0 to 1) that a look sweep slightly overshoots its target before a short
+     * corrective phase settles it back on target. Only sweeps of more than 4 degrees are
+     * eligible.
+     */
+    public final Setting<Double> humanRotationOvershootChance = new Setting<>(0.08);
+
+    /**
+     * Maximum magnitude (in degrees) of the overshoot taken by {@link #humanRotationOvershootChance}.
+     * The actual overshoot is a random fraction of this value, larger when the bot is "tired".
+     */
+    public final Setting<Double> humanRotationOvershootDegrees = new Setting<>(1.5);
+
+    /**
+     * Amplitude (in degrees) of the per-tick micro-noise added to the look, so the crosshair
+     * never sits perfectly still on a target. The noise is re-rolled every tick and is still
+     * quantized to the mouse-step granularity, so it stays subtle.
+     */
+    public final Setting<Double> humanRotationMicroNoise = new Setting<>(0.35);
+
+    /**
+     * Random one-time jitter (in degrees) applied to the target of a block interaction, so the
+     * crosshair lands on a random point of the face instead of the exact center. Kept small
+     * enough to always hit the same face.
+     */
+    public final Setting<Double> humanFaceJitter = new Setting<>(0.35);
+
+    /**
+     * Enables the "idle look": while pathing, whenever no aim target exists (mid-fall, waiting
+     * for a path calculation, ...), the camera slowly wanders around its last position. Purely
+     * visual and never active outside of pathing, so manual play is unaffected.
+     */
+    public final Setting<Boolean> humanIdleLookEnabled = new Setting<>(true);
+
+    /**
+     * Maximum wander amplitude (in degrees, yaw) of the idle look; the pitch amplitude is
+     * 60 percent of this value.
+     */
+    public final Setting<Double> humanIdleLookAmplitude = new Setting<>(6.0);
+
+    /**
+     * Master switch for the humanized mining system: gaussian reaction delay before hitting a
+     * new block, log-normal pause between blocks, occasional missed clicks and a slightly
+     * varied order in which ores are targeted. When false, mining behaves exactly like stock
+     * Baritone.
+     */
+    public final Setting<Boolean> humanMineEnabled = new Setting<>(true);
+
+    /**
+     * Mean (ticks) of the gaussian reaction delay before the first hit on a new block. A human
+     * needs a few ticks to notice a block and start swinging. Scaled by the fatigue factor.
+     */
+    public final Setting<Double> humanMineReactionMean = new Setting<>(4.0);
+
+    /**
+     * Standard deviation (ticks) of the gaussian reaction delay. Occasionally the reaction is
+     * very fast, occasionally slower than the mean.
+     */
+    public final Setting<Double> humanMineReactionStdDev = new Setting<>(2.0);
+
+    /**
+     * Mean (ticks) of the pause between two broken blocks (applied on top of
+     * {@link #blockBreakSpeed}). Scaled by the fatigue factor.
+     */
+    public final Setting<Double> humanMineGapMean = new Setting<>(2.0);
+
+    /**
+     * Spread (sigma of the underlying log-normal, kept between 0.1 and 1.5) of the pause between
+     * two broken blocks. Higher values make long pauses more frequent.
+     */
+    public final Setting<Double> humanMineGapStdDev = new Setting<>(0.5);
+
+    /**
+     * Probability (0 to 1), per damage tick, that the next hit is a "missed click": the arm
+     * swings but no damage is dealt for 1 to {@link #humanMineMissTicks} ticks.
+     */
+    public final Setting<Double> humanMineMissChance = new Setting<>(0.02);
+
+    /**
+     * Maximum duration (ticks) of a missed click (minimum is 1).
+     */
+    public final Setting<Integer> humanMineMissTicks = new Setting<>(2);
+
+    /**
+     * Probability (0 to 1) that MineProcess temporarily targets a slightly farther ore instead
+     * of the closest one (the closest stays in the list and is mined right after).
+     */
+    public final Setting<Double> humanMineOrderVariationChance = new Setting<>(0.05);
+
+    /**
+     * Maximum extra distance (blocks) allowed for the "slightly farther" ore chosen by
+     * {@link #humanMineOrderVariationChance}. An ore farther than this margin from the closest
+     * one is never swapped in.
+     */
+    public final Setting<Double> humanMineOrderMargin = new Setting<>(6.0);
+
+    /**
+     * Master switch for the humanized movement and inventory timing: variable jump and sprint
+     * start timing, rare 1-tick hesitations between flat movements, and a delayed hotbar tool
+     * switch. When false, movement timing is exactly like stock Baritone.
+     */
+    public final Setting<Boolean> humanMovementEnabled = new Setting<>(true);
+
+    /**
+     * Probability (0 to 1) that a jump on flat, edge-free walking starts 1 tick late. Only
+     * applied to flat walking movements (traverse/diagonal) that are not breaking blocks, on
+     * the ground, not sneaking, with no descend/fall/parkour/ascend immediately ahead.
+     */
+    public final Setting<Double> humanJumpTimingChance = new Setting<>(0.10);
+
+    /**
+     * Probability (0 to 1) that sprint starts 1 tick late (the player walks one tick first) on
+     * flat, edge-free walking. Same safety conditions as {@link #humanJumpTimingChance}.
+     */
+    public final Setting<Double> humanSprintDelayChance = new Setting<>(0.08);
+
+    /**
+     * Probability (0 to 1), per boundary between two flat walking movements, that the bot
+     * hesitates for 1 tick before starting the next one.
+     */
+    public final Setting<Double> humanMicroPauseChance = new Setting<>(0.005);
+
+    /**
+     * Maximum extra ticks (0 to disable the delay) by which a hotbar tool switch requested for
+     * mining is delayed. A human does not flip the hotbar in the exact same tick they start
+     * swinging. The switch is always eventually applied, and only the mining auto-tool path is
+     * delayed (build placements select their slot instantly).
+     */
+    public final Setting<Integer> humanToolSwitchDelay = new Setting<>(1);
+
+    /**
      * When true, the player will remain with its existing look direction as often as possible.
      * Although, in some cases this can get it stuck, hence this setting to disable that behavior.
      */

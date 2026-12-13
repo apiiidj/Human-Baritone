@@ -30,6 +30,7 @@ import baritone.pathing.movement.CalculationContext;
 import baritone.pathing.movement.MovementHelper;
 import baritone.utils.BaritoneProcessHelper;
 import baritone.utils.BlockStateInterface;
+import baritone.utils.human.Humanizer;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
@@ -54,6 +55,9 @@ import static baritone.api.pathing.movement.ActionCosts.COST_INF;
  */
 public final class MineProcess extends BaritoneProcessHelper implements IMineProcess {
 
+    /** Max ticks the "skip the closest ore" human order variation may last */
+    private static final int HUMAN_SKIP_MAX_TICKS = 100;
+
     private BlockOptionalMetaLookup filter;
     private List<BlockPos> knownOreLocations;
     private List<BlockPos> blacklist; // inaccessible
@@ -62,6 +66,10 @@ public final class MineProcess extends BaritoneProcessHelper implements IMinePro
     private GoalRunAway branchPointRunaway;
     private int desiredQuantity;
     private int tickCount;
+
+    /** Ore the human order variation is temporarily skipping (a closer one targeted first) */
+    private BlockPos humanSkipBlock;
+    private int humanSkipTicks;
 
     public MineProcess(Baritone baritone) {
         super(baritone);
@@ -187,8 +195,33 @@ public final class MineProcess extends BaritoneProcessHelper implements IMinePro
             CalculationContext context = new CalculationContext(baritone);
             List<BlockPos> locs2 = prune(context, new ArrayList<>(locs), filter, Baritone.settings().mineMaxOreLocationsCount.value, blacklist, droppedItemsScan());
             // can't reassign locs, gotta make a new var locs2, because we use it in a lambda right here, and variables you use in a lambda must be effectively final
-            Goal goal = new GoalComposite(locs2.stream().map(loc -> coalesce(loc, locs2, context)).toArray(Goal[]::new));
-            knownOreLocations = locs2;
+            List<BlockPos> fullList = locs2;
+            // human: vary which ore gets targeted. a person doesn't always strictly mine the
+            // closest one first — occasionally a slightly farther one grabs their attention.
+            if (Baritone.settings().humanMineEnabled.value && Baritone.settings().humanMineOrderVariationChance.value > 0) {
+                if (this.humanSkipBlock != null) {
+                    if (!locs2.contains(this.humanSkipBlock) || --this.humanSkipTicks <= 0) {
+                        this.humanSkipBlock = null;
+                        this.humanSkipTicks = 0;
+                    }
+                }
+                if (this.humanSkipBlock == null && locs2.size() >= 2 && Humanizer.get().rollOrderVariation()) {
+                    double d0 = ctx.playerFeet().distSqr(locs2.get(0));
+                    double d1 = ctx.playerFeet().distSqr(locs2.get(1));
+                    if (Math.sqrt(d1) - Math.sqrt(d0) <= Baritone.settings().humanMineOrderMargin.value) {
+                        this.humanSkipBlock = locs2.get(0);
+                        this.humanSkipTicks = HUMAN_SKIP_MAX_TICKS;
+                    }
+                }
+                if (this.humanSkipBlock != null) {
+                    locs2 = new ArrayList<>(locs2);
+                    locs2.remove(this.humanSkipBlock);
+                }
+            }
+            // the composite targets the filtered list (skipped ore excluded), while coalesce sees
+            // the full list so adjacency mining decisions are unchanged
+            Goal goal = new GoalComposite(locs2.stream().map(loc -> coalesce(loc, fullList, context)).toArray(Goal[]::new));
+            knownOreLocations = fullList;
             return new PathingCommand(goal, legit ? PathingCommandType.FORCE_REVALIDATE_GOAL_AND_PATH : PathingCommandType.REVALIDATE_GOAL_AND_PATH);
         }
         // we don't know any ore locations at the moment
@@ -522,6 +555,8 @@ public final class MineProcess extends BaritoneProcessHelper implements IMinePro
         this.branchPoint = null;
         this.branchPointRunaway = null;
         this.anticipatedDrops = new HashMap<>();
+        this.humanSkipBlock = null;
+        this.humanSkipTicks = 0;
         if (filter != null) {
             rescan(new ArrayList<>(), new CalculationContext(baritone));
         }

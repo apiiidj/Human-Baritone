@@ -76,6 +76,10 @@ public final class MineProcess extends BaritoneProcessHelper implements IMinePro
     private static final int HUMAN_ORDER_ROLL_INTERVAL = 100;
     /** Consecutive ticks where pathfinding to the mining goal has been failing (stall detector) */
     private int humanStallTicks = 0;
+    /** Squared max distance (blocks) for "mine the ore right in front of me" in-place mining */
+    private static final double HUMAN_IN_PLACE_RADIUS_SQR = 4.0 * 4.0;
+    /** Tick counter used to rate-limit the in-place mining log line */
+    private int humanInPlaceLogTicks = 0;
 
     public MineProcess(Baritone baritone) {
         super(baritone);
@@ -147,6 +151,52 @@ public final class MineProcess extends BaritoneProcessHelper implements IMinePro
                     MovementHelper.switchToBestToolFor(ctx, ctx.world().getBlockState(pos));
                     if (ctx.isLookingAt(pos) || ctx.playerRotations().isReallyCloseTo(rot.get())) {
                         baritone.getInputOverrideHandler().setInputForceState(Input.CLICK_LEFT, true);
+                    }
+                    return new PathingCommand(null, PathingCommandType.REQUEST_PAUSE);
+                }
+            }
+        }
+        // HUMAN: the column case above only mines a block in the player's own column. In a dense
+        // cluster the path to a specific stand-position often fails (the bot is surrounded by the
+        // very ore it should mine), which normally blacklists the closest ore and sends the bot to
+        // a far one. Generalize the in-place mining: if a target ore is within real reach of where
+        // the bot stands (e.g. directly in front), mine it here instead of abandoning the cluster.
+        if (Baritone.settings().humanMineEnabled.value
+                && Baritone.settings().humanMineInPlaceReachable.value
+                && !shaft.isPresent() && ctx.player().onGround() && isSafeToCancel) {
+            BlockPos inPlace = null;
+            double best = Double.MAX_VALUE;
+            for (BlockPos pos : curr) {
+                if (blacklist.contains(pos)) {
+                    continue;
+                }
+                double d = ctx.playerFeet().distSqr(pos);
+                if (d >= best || d > HUMAN_IN_PLACE_RADIUS_SQR) {
+                    continue;
+                }
+                BlockState state = baritone.bsi.get0(pos);
+                if (state.getBlock() instanceof AirBlock) {
+                    continue;
+                }
+                if (!filter.has(state) || MovementHelper.avoidBreaking(baritone.bsi, pos.getX(), pos.getY(), pos.getZ(), state)) {
+                    continue;
+                }
+                if (!RotationUtils.reachable(ctx, pos).isPresent()) {
+                    continue;
+                }
+                best = d;
+                inPlace = pos;
+            }
+            if (inPlace != null) {
+                Optional<Rotation> rot = RotationUtils.reachable(ctx, inPlace);
+                if (rot.isPresent()) {
+                    baritone.getLookBehavior().updateTarget(rot.get(), true);
+                    MovementHelper.switchToBestToolFor(ctx, ctx.world().getBlockState(inPlace));
+                    if (ctx.isLookingAt(inPlace) || ctx.playerRotations().isReallyCloseTo(rot.get())) {
+                        baritone.getInputOverrideHandler().setInputForceState(Input.CLICK_LEFT, true);
+                    }
+                    if (this.humanInPlaceLogTicks++ % 400 == 0) {
+                        logDirect("[Human] Mining reachable ore in place (cluster rescue)");
                     }
                     return new PathingCommand(null, PathingCommandType.REQUEST_PAUSE);
                 }
@@ -597,6 +647,7 @@ public final class MineProcess extends BaritoneProcessHelper implements IMinePro
         this.humanSkipTicks = 0;
         this.humanLastOrderRollTick = 0;
         this.humanStallTicks = 0;
+        this.humanInPlaceLogTicks = 0;
         if (filter != null) {
             rescan(new ArrayList<>(), new CalculationContext(baritone));
         }

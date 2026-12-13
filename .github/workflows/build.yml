@@ -13,6 +13,7 @@ on:
 
 permissions:
   contents: write # creating/updating the GitHub Release with the jar
+  issues: write # posting the build log tail to an issue on failure
 
 jobs:
   build:
@@ -35,7 +36,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: Build with Gradle
-        run: ./gradlew build --no-daemon
+        run: ./gradlew build --no-daemon --stacktrace
 
       - name: List dist artifacts
         run: ls -la dist/ || true
@@ -65,3 +66,23 @@ jobs:
           overwrite: true
           draft: false
           prerelease: false
+
+      - name: Post build log tail on failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          gh run view "$GITHUB_RUN_ID" --log > full_run_log.txt 2>&1
+          echo "--- gradle tail ---" > log_tail.md
+          tail -n 250 full_run_log.txt >> log_tail.md
+          if [ ! -s full_run_log.txt ]; then
+            echo "No log available from the API" >> log_tail.md
+          fi
+          issue=$(gh issue list --label ci-build-log --state open --json number --jq '.[0].number // empty')
+          if [ -z "$issue" ]; then
+            issue=$(gh issue create --title "CI build log (auto)" --label ci-build-log \
+              --body "This issue is auto-updated by the Build workflow with the tail of the latest failing run, so errors can be read without Actions log access." \
+              --json number -q .number)
+          fi
+          { echo "Run $GITHUB_RUN_ID on $GITHUB_REF failed:"; echo; echo '```'; cat log_tail.md; echo '```'; } | gh issue comment "$issue" --body-file -

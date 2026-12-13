@@ -94,7 +94,7 @@ public final class Humanizer {
 
     private static void applySlot(Player player, int slot) {
         try {
-            if (player != null && slot != player.getInventory().selectedSlot) {
+            if (player != null && slot != player.getInventory().getSelectedSlot()) {
                 player.getInventory().setSelectedSlot(slot);
             }
         } catch (Exception ignored) {

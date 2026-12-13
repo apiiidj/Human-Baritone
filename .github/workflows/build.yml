@@ -41,14 +41,19 @@ jobs:
           ./gradlew build --no-daemon --stacktrace 2>&1 | tee gradle_build.log
 
       - name: List dist artifacts
-        run: ls -la dist/ || true
+        run: |
+          ls -la dist/
+          if ! ls dist/*standalone*fabric*.jar >/dev/null 2>&1; then
+            echo "::error::No standalone Fabric jar found in dist/ — aborting before creating an empty release"
+            exit 1
+          fi
 
       - name: Upload Fabric jar (artifact)
         uses: actions/upload-artifact@v6
         with:
           name: baritone-fabric-1.21.11
           path: |
-            dist/baritone-fabric-*.jar
+            dist/*fabric*.jar
             dist/checksums.txt
 
       - name: Create GitHub Release
@@ -64,7 +69,7 @@ jobs:
 
             Original Baritone: LGPL-3.0, (c) Leijurv & contributors — license and credits preserved.
           files: |
-            dist/baritone-fabric-*.jar
+            dist/*standalone*fabric*.jar
           overwrite: true
           draft: false
           prerelease: false
